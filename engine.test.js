@@ -2,7 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { parseRef, evalFormula, formatResult } = require('./engine');
+const { parseRef, shiftFormula, evalFormula, formatResult } = require('./engine');
 
 // ─── parseRef ─────────────────────────────────────────────────────────────────
 
@@ -18,6 +18,55 @@ test('parseRef: invalid references return null', () => {
   assert.equal(parseRef(''), null);
   assert.equal(parseRef('AA1'), null); // multi-letter col not supported
   assert.equal(parseRef('foo'), null);
+});
+
+// ─── shiftFormula ─────────────────────────────────────────────────────────────
+
+test('shiftFormula: user example, row fill-down', () => {
+  assert.equal(shiftFormula('=B1*C1', 1), '=B2*C2');
+});
+
+test('shiftFormula: ranges shift', () => {
+  assert.equal(shiftFormula('=SUM(D1:D3)', 2), '=SUM(D3:D5)');
+});
+
+test('shiftFormula: numeric literal arg is not shifted', () => {
+  assert.equal(shiftFormula('=ROUND(A1, 2)', 1), '=ROUND(A2, 2)');
+});
+
+test('shiftFormula: absolute refs stay fixed', () => {
+  assert.equal(shiftFormula('=$B$1*C1', 1), '=$B$1*C2'); // fully fixed ref unchanged
+  assert.equal(shiftFormula('=B$1*A1', 1), '=B$1*A2'); // $ locks row only
+  assert.equal(shiftFormula('=$B1*A1', 1), '=$B2*A2'); // $ locks column only
+});
+
+test('shiftFormula: colDelta shifts the column', () => {
+  assert.equal(shiftFormula('=A1', 0, 1), '=B1');
+  assert.equal(shiftFormula('=A1', 0, 2), '=C1');
+});
+
+test('shiftFormula: non-formula passes through unchanged', () => {
+  assert.equal(shiftFormula('hello', 1), 'hello');
+  assert.equal(shiftFormula('42', 1), '42');
+});
+
+test('shiftFormula: out-of-range shifts clamp to a valid formula', () => {
+  assert.equal(shiftFormula('=A1', -5), '=A1'); // row clamped to >= 1
+  assert.equal(shiftFormula('=A1', 0, -3), '=A1'); // column clamped to >= A
+  assert.equal(shiftFormula('=Z1', 0, 5), '=Z1'); // column clamped to <= Z
+});
+
+test('shiftFormula: case-insensitive input, uppercase output', () => {
+  assert.equal(shiftFormula('=b1*c1', 1), '=B2*C2');
+});
+
+test('shiftFormula: shifted formula evaluates like a hand-written one', () => {
+  const grid = [
+    ['2', '3'],
+    ['4', '5'],
+  ];
+  assert.equal(evalFormula(shiftFormula('=A1*B1', 1), grid), evalFormula('=A2*B2', grid));
+  assert.equal(evalFormula(shiftFormula('=A1*B1', 1), grid), 20);
 });
 
 // ─── evalFormula — arithmetic ─────────────────────────────────────────────────

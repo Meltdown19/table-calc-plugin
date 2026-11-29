@@ -8,6 +8,44 @@ function parseRef(s) {
   return { r: parseInt(m[2], 10) - 1, c: m[1].toUpperCase().charCodeAt(0) - 65 };
 }
 
+// Rewrites every cell reference in a formula string, shifting relative refs
+// by rowDelta/colDelta while leaving Excel-style absolute refs (a `$` prefix)
+// fixed. Fill-down (D1 `=B1*C1` continuing as D2 `=B2*C2`) is shiftFormula
+// with rowDelta = 1. The `$` syntax is recognized only here; parseRef and
+// evaluate() still have no notion of absolute refs.
+//
+// A `$` locks just the part it prefixes, matching Excel: the column letter
+// shifts by colDelta only when not preceded by `$`, and the row number by
+// rowDelta only when not preceded by `$`. So `B$1` shifts column only,
+// `$B1` shifts row only, and `$B$1` is fully fixed. The `$` markers are kept
+// in the output so repeated shifts stay correct.
+//
+// The regex matches optional `$` + a single column letter A-Z + optional `$`
+// + row digits. This covers every form the engine recognizes — bare refs,
+// ranges (`A1:B3`), and function args (`SUM(D1:D3)`, `ROUND(A1,2)`) — and,
+// because it requires letter+digits, never touches a numeric literal such as
+// the `2` in `ROUND(A1, 2)`.
+//
+// Clamping: a shift that pushes a column below A or above Z, or a row below
+// 1, would be off the table. We clamp the column index into 0..25 and the
+// row into >= 1 so the output is always a valid, evaluable formula rather
+// than something like `@0` or `A-1`. The engine already evaluates an
+// in-range-but-nonexistent ref (e.g. Z9 in a tiny grid) as 0, so a
+// clamped-but-nonexistent ref still evaluates without throwing.
+const REF_RE = /(\$?)([A-Z])(\$?)(\d+)/gi;
+
+function shiftFormula(formula, rowDelta, colDelta = 0) {
+  if (!formula?.startsWith('=')) return formula;
+  const body = formula.slice(1).replace(REF_RE, (_m, colLock, letter, rowLock, digits) => {
+    let col = letter.toUpperCase().charCodeAt(0) - 65;
+    let row = parseInt(digits, 10);
+    if (!colLock) col = Math.min(25, Math.max(0, col + colDelta));
+    if (!rowLock) row = Math.max(1, row + rowDelta);
+    return `${colLock}${String.fromCharCode(65 + col)}${rowLock}${row}`;
+  });
+  return `=${body}`;
+}
+
 // Returns the raw cell string (not coerced to number) for COUNT/type checks.
 function getRawCell(grid, r, c) {
   if (r < 0 || r >= grid.length) return '';
@@ -722,4 +760,4 @@ function formatResult(val) {
   return String(val);
 }
 
-module.exports = { parseRef, evalFormula, formatResult, Duration, ClockTime };
+module.exports = { parseRef, shiftFormula, evalFormula, formatResult, Duration, ClockTime };
