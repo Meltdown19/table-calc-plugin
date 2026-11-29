@@ -238,8 +238,7 @@ function insertBlankAfterCalcMarkers(source) {
 // is copied unchanged, matching Excel's fill handle, which copies literals
 // rather than discarding them — so filling down a row that mixes data and
 // formulas keeps the data instead of silently losing it. Pure and exported
-// so it can be unit-tested without a DOM (see main.test.js and the
-// buildFilledRow tests there).
+// so it can be unit-tested without a DOM (see fill-down.test.js).
 function buildFilledRow(sourceRowCells) {
   return sourceRowCells.map(cell =>
     cell.startsWith('=') ? shiftFormula(cell, 1) : cell
