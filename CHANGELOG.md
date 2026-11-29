@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.4.0
+
+### Added
+
+- **Add row below with formulas filled down** command: run it with the cursor on a table data row to insert a new row below, continuing each formula with its references shifted down one row (Excel-style), so `D1`'s `=B1*C1` becomes `=B2*C2` in the new row. Non-formula cells are left blank. This is explicit and opt-in; the plugin still never silently rewrites your formulas on edit.
+- Engine `shiftFormula(formula, rowDelta, colDelta)` helper that shifts the relative cell references in a formula while preserving Excel-style absolute `$` references: `$B$1` stays fixed, `B$1` locks the row, and `$B1` locks the column.
+
 ## 2.3.0
 
 ### Changed
