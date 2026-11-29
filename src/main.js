@@ -1,7 +1,7 @@
 'use strict';
 
 const { Plugin, PluginSettingTab, Setting, MarkdownView, Notice } = require('obsidian');
-const { evalFormula, formatResult } = require('../engine');
+const { evalFormula, formatResult, shiftFormula } = require('../engine');
 
 // ─── Settings ─────────────────────────────────────────────────────────────────
 
@@ -227,6 +227,48 @@ function insertBlankAfterCalcMarkers(source) {
   const lines = source.split('\n');
   for (const { line, text } of findAdjacentCalcMarkers(lines)) lines[line] += text;
   return lines.join('\n');
+}
+
+// ─── Fill-down row builder ───────────────────────────────────────────────────
+
+// Builds the cells for a new table row filled down from sourceRowCells, the
+// Excel-style behavior behind the 'add-row-filled' command: a formula cell
+// (starting with '=') gets its relative references shifted down one row via
+// shiftFormula(cell, 1), while every non-formula cell is left blank so only
+// the formulas carry over. Pure and exported so it can be unit-tested without
+// a DOM (see ../main.test.js / the node -e smoke test).
+function buildFilledRow(sourceRowCells) {
+  return sourceRowCells.map(cell =>
+    cell.startsWith('=') ? shiftFormula(cell, 1) : ''
+  );
+}
+
+// True when `line` is a markdown table data row: it starts with '|' and is
+// not a separator row (cells of only -/: characters). Header rows look the
+// same as data rows in markdown, so the command still fills down from a
+// header, but the common case is the cursor on a data row.
+function isTableDataRow(line) {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith('|')) return false;
+  const cells = trimmed.split('|').map(c => c.trim()).filter(Boolean);
+  if (cells.length === 0) return false;
+  if (cells.every(c => /^[-:]+$/.test(c))) return false; // separator row
+  return true;
+}
+
+// Splits a markdown table row into trimmed cell strings, dropping the empty
+// segments the outer pipes produce. Handles rows with or without a trailing
+// pipe without discarding legitimately-empty interior cells.
+function parseTableRow(line) {
+  let body = line.trim();
+  if (body.startsWith('|')) body = body.slice(1);
+  if (body.endsWith('|')) body = body.slice(0, -1);
+  return body.split('|').map(c => c.trim());
+}
+
+// Serializes cells back into a `| a | b | c |` markdown row.
+function serializeTableRow(cells) {
+  return `| ${cells.join(' | ')} |`;
 }
 
 const calcTableFingerprints = new Map(); // filePath → Set<string>
@@ -630,6 +672,38 @@ class TableCalcPlugin extends Plugin {
         return true;
       }
     });
+
+    // Explicit, opt-in fill-down: add a row below the cursor's table row and
+    // carry its formulas down with references shifted +1 row (D1 `=B1*C1`
+    // becomes D2 `=B2*C2`). This is the only place the plugin rewrites a
+    // formula, and it only runs when the user invokes the command: the
+    // plugin still never silently rewrites formulas on edit.
+    this.addCommand({
+      id: 'add-row-filled',
+      name: 'Add row below with formulas filled down',
+      editorCheckCallback: (checking, editor) => {
+        const line = editor.getLine(editor.getCursor().line);
+        if (!isTableDataRow(line)) return false;
+        if (!checking) this.addFilledRow(editor);
+        return true;
+      }
+    });
+  }
+
+  // Inserts a filled-down row immediately below the cursor's table row as a
+  // single undoable edit. Matches fixAdjacentCalcMarkers' end-of-line
+  // insertion style so the change is one transaction (one undo step).
+  addFilledRow(editor) {
+    const cursorLine = editor.getCursor().line;
+    const line = editor.getLine(cursorLine);
+    const cells = parseTableRow(line);
+    const newRow = serializeTableRow(buildFilledRow(cells));
+    editor.transaction({
+      changes: [{
+        from: { line: cursorLine, ch: line.length },
+        text: `\n${newRow}`,
+      }],
+    });
   }
 
   // Same fix as fixAdjacentCalcMarkers, applied to a note's file on disk.
@@ -840,3 +914,4 @@ module.exports.decorateTable = decorateTable;
 module.exports.hasCalcMarker = hasCalcMarker;
 module.exports.revalidateTables = revalidateTables;
 module.exports.insertBlankAfterCalcMarkers = insertBlankAfterCalcMarkers;
+module.exports.buildFilledRow = buildFilledRow;
