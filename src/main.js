@@ -234,12 +234,15 @@ function insertBlankAfterCalcMarkers(source) {
 // Builds the cells for a new table row filled down from sourceRowCells, the
 // Excel-style behavior behind the 'add-row-filled' command: a formula cell
 // (starting with '=') gets its relative references shifted down one row via
-// shiftFormula(cell, 1), while every non-formula cell is left blank so only
-// the formulas carry over. Pure and exported so it can be unit-tested without
-// a DOM (see ../main.test.js / the node -e smoke test).
+// shiftFormula(cell, 1). A non-formula cell (a label, constant, or number)
+// is copied unchanged, matching Excel's fill handle, which copies literals
+// rather than discarding them — so filling down a row that mixes data and
+// formulas keeps the data instead of silently losing it. Pure and exported
+// so it can be unit-tested without a DOM (see main.test.js and the
+// buildFilledRow tests there).
 function buildFilledRow(sourceRowCells) {
   return sourceRowCells.map(cell =>
-    cell.startsWith('=') ? shiftFormula(cell, 1) : ''
+    cell.startsWith('=') ? shiftFormula(cell, 1) : cell
   );
 }
 
@@ -258,12 +261,35 @@ function isTableDataRow(line) {
 
 // Splits a markdown table row into trimmed cell strings, dropping the empty
 // segments the outer pipes produce. Handles rows with or without a trailing
-// pipe without discarding legitimately-empty interior cells.
+// pipe without discarding legitimately-empty interior cells. Only an
+// unescaped `|` separates cells: a `\|` is a literal pipe inside a cell
+// (how markdown escapes a pipe in table content), so it is not split on and
+// the `\|` escape is preserved in the cell text for a lossless round-trip
+// through serializeTableRow.
 function parseTableRow(line) {
   let body = line.trim();
   if (body.startsWith('|')) body = body.slice(1);
-  if (body.endsWith('|')) body = body.slice(0, -1);
-  return body.split('|').map(c => c.trim());
+  // A trailing pipe only closes the row when it isn't an escaped `\|`.
+  if (body.endsWith('|') && !body.endsWith('\\|')) body = body.slice(0, -1);
+  // Split on pipes not preceded by a backslash. Done with a manual scan
+  // rather than a lookbehind regex: the plugin runs on mobile too, and on
+  // iOS below 16.4 a lookbehind is a load-time syntax error.
+  const cells = [];
+  let current = '';
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (ch === '\\' && body[i + 1] === '|') {
+      current += '\\|';
+      i++;
+    } else if (ch === '|') {
+      cells.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  cells.push(current.trim());
+  return cells;
 }
 
 // Serializes cells back into a `| a | b | c |` markdown row.
@@ -915,3 +941,5 @@ module.exports.hasCalcMarker = hasCalcMarker;
 module.exports.revalidateTables = revalidateTables;
 module.exports.insertBlankAfterCalcMarkers = insertBlankAfterCalcMarkers;
 module.exports.buildFilledRow = buildFilledRow;
+module.exports.parseTableRow = parseTableRow;
+module.exports.serializeTableRow = serializeTableRow;

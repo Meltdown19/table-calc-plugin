@@ -4,8 +4,13 @@
 
 ### Added
 
-- **Add row below with formulas filled down** command: run it with the cursor on a table data row to insert a new row below, continuing each formula with its references shifted down one row (Excel-style), so `D1`'s `=B1*C1` becomes `=B2*C2` in the new row. Non-formula cells are left blank. This is explicit and opt-in; the plugin still never silently rewrites your formulas on edit.
+- **Add row below with formulas filled down** command: run it with the cursor on a table data row to insert a new row below, continuing each formula with its references shifted down one row (Excel-style), so `D1`'s `=B1*C1` becomes `=B2*C2` in the new row. Non-formula cells (labels, constants) are copied down unchanged. This is explicit and opt-in; the plugin still never silently rewrites your formulas on edit.
 - Engine `shiftFormula(formula, rowDelta, colDelta)` helper that shifts the relative cell references in a formula while preserving Excel-style absolute `$` references: `$B$1` stays fixed, `B$1` locks the row, and `$B1` locks the column.
+- Absolute `$` references now evaluate: a formula like `=$B$1` or `=B$1+$A1` resolves to the same cells as its unlocked form instead of returning `#ERR`.
+
+### Fixed
+
+- A `\|` (escaped pipe) inside a cell is no longer split into two cells when the fill-down command parses a table row.
 
 ## 2.3.0
 

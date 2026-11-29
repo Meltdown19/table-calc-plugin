@@ -69,6 +69,53 @@ test('shiftFormula: shifted formula evaluates like a hand-written one', () => {
   assert.equal(evalFormula(shiftFormula('=A1*B1', 1), grid), 20);
 });
 
+// ─── Absolute ($) references evaluate ─────────────────────────────────────────
+//
+// parseRef and evaluate() must treat a `$`-locked ref as the same cell as its
+// bare form, ignoring the `$` during evaluation. Without this the `$` syntax
+// that shiftFormula preserves (and the README documents) would evaluate to
+// #ERR, making absolute references broken end to end.
+
+test('parseRef: absolute ($) refs resolve to the same cell as bare refs', () => {
+  assert.deepEqual(parseRef('$B$1'), parseRef('B1'));
+  assert.deepEqual(parseRef('B$1'), parseRef('B1'));
+  assert.deepEqual(parseRef('$B1'), parseRef('B1'));
+  assert.deepEqual(parseRef('$b$1'), { r: 0, c: 1 }); // case-insensitive
+});
+
+test('evalFormula: $-locked refs evaluate as their bare form', () => {
+  const grid = [
+    ['2', '3'],
+    ['4', '5'],
+  ];
+  assert.equal(evalFormula('=$B$1', grid), evalFormula('=B1', grid));
+  assert.equal(evalFormula('=$B$1', grid), 3);
+  assert.equal(evalFormula('=B$1+$A1', grid), evalFormula('=B1+A1', grid));
+  assert.equal(evalFormula('=B$1+$A1', grid), 5);
+});
+
+test('evalFormula: $ in a range resolves the same as a bare range', () => {
+  const grid = [
+    ['2', '3'],
+    ['4', '5'],
+  ];
+  assert.equal(evalFormula('=SUM($A$1:$B1)', grid), evalFormula('=SUM(A1:B1)', grid));
+  assert.equal(evalFormula('=SUM($A$1:$B1)', grid), 5);
+});
+
+test('evalFormula: shiftFormula + $ round-trips and evaluates correctly', () => {
+  const grid = [
+    ['2', '3', '0'],
+    ['4', '5', '0'],
+    ['0', '0', '0'],
+  ];
+  // The anchored $B$1 stays put while the relative A1 follows the fill-down.
+  const shifted = shiftFormula('=$B$1*A1', 1);
+  assert.equal(shifted, '=$B$1*A2');
+  assert.equal(evalFormula(shifted, grid), evalFormula('=$B$1*A2', grid));
+  assert.equal(evalFormula(shifted, grid), 12); // 3 * 4
+});
+
 // ─── evalFormula — arithmetic ─────────────────────────────────────────────────
 
 test('evalFormula: basic arithmetic', () => {

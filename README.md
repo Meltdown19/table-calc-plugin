@@ -39,7 +39,7 @@ Obsidian only renders a table that has a blank line above it, so if you type `{{
 | `A1:A5` | Range: column A, rows 1 through 5 |
 | `A1:C3` | 2D range: columns A–C, rows 1–3 |
 
-A `$` locks a column and/or row so it stays fixed when the **Add row below with formulas filled down** command shifts references, matching Excel: `$B$1` locks both, `B$1` locks the row, and `$B1` locks the column.
+A `$` locks a column and/or row so it stays fixed when the **Add row below with formulas filled down** command shifts references, matching Excel: `$B$1` locks both, `B$1` locks the row, and `$B1` locks the column. The `$` is only a fill-down anchor; for evaluation `$B$1` means the same cell as `B1`, so a formula containing `$` computes exactly as its unlocked form does.
 
 ---
 
@@ -231,7 +231,7 @@ When you click into a formula cell in Live Preview, the raw formula reappears fo
 | Command | Description |
 |---------|-------------|
 | `Evaluate table formulas in this note` | Re-runs formula evaluation on all `{{calc}}` tables in the active note. Useful if a table doesn't update automatically. |
-| `Add row below with formulas filled down` | Run with the cursor on a table data row to insert a new row below it, continuing each formula with its references shifted down one row (Excel-style), e.g. `D1`'s `=B1*C1` becomes `=B2*C2` in the new row. Non-formula cells are left blank, and absolute `$` references stay fixed. |
+| `Add row below with formulas filled down` | Run with the cursor on a table data row to insert a new row below it, continuing each formula with its references shifted down one row (Excel-style), e.g. `D1`'s `=B1*C1` becomes `=B2*C2` in the new row. Non-formula cells (labels, constants) are copied down unchanged, and absolute `$` references stay fixed. The new row matches the cursor row's column count, so run it on a row whose width matches the table. |
 
 Access via `Cmd+P` (Mac) or `Ctrl+P` (Windows/Linux).
 

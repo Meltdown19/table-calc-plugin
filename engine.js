@@ -2,8 +2,12 @@
 
 // ─── Formula Engine ───────────────────────────────────────────────────────────
 
+// Parses a single cell reference into 0-based { r, c }. An optional Excel-style
+// `$` lock may precede the column letter and/or the row digits (`$B$1`, `B$1`,
+// `$B1`); the `$` is purely positional-anchoring metadata used by shiftFormula,
+// so it is ignored here and `$B$1` resolves to the same cell as `B1`.
 function parseRef(s) {
-  const m = s.trim().match(/^([A-Z])(\d+)$/i);
+  const m = s.trim().match(/^\$?([A-Z])\$?(\d+)$/i);
   if (!m) return null;
   return { r: parseInt(m[2], 10) - 1, c: m[1].toUpperCase().charCodeAt(0) - 65 };
 }
@@ -424,7 +428,7 @@ function resolveArgs(argsStr, grid, depth, opts, values) {
   const vals = [];
   for (const part of argsStr.split(',')) {
     const t = part.trim();
-    const rangeM = t.match(/^([A-Z]\d+):([A-Z]\d+)$/i);
+    const rangeM = t.match(/^(\$?[A-Z]\$?\d+):(\$?[A-Z]\$?\d+)$/i);
     if (rangeM) {
       const from = parseRef(rangeM[1]),
         to = parseRef(rangeM[2]);
@@ -693,17 +697,32 @@ function evaluate(formula, grid, depth, opts) {
     // or to a formula cell that itself resolved to an error, invalidates
     // the whole formula instead of silently substituting 0 — unlike a
     // blank cell, which stays a silent 0.
+    //
+    // `\$?` before the column letter and before the row digits lets an
+    // Excel-style absolute ref (`$B$1`, `B$1`, `$B1`) be recognized and
+    // consumed here; parseRef ignores the `$`, so a locked ref resolves to
+    // the same cell as its bare form. Without this a stray `$` would survive
+    // into the final safe-math guard and make the whole formula `#ERR`.
+    //
+    // The leading `(^|[^\w$])` and trailing `(?![\w$])` reproduce the old
+    // `\b...\b` word boundaries (so a ref is never matched inside a token
+    // like the `__V0__` operand markers) while also treating `$` as a
+    // boundary char, so a `$`-locked ref isn't matched mid-token. The leading
+    // boundary is a captured group, not a lookbehind: the plugin runs on
+    // mobile too, and on iOS below 16.4 a lookbehind is a load-time syntax
+    // error (same reason as INLINE_DURATION_RE). The `before` char is
+    // re-emitted unchanged so only the ref itself is substituted.
     let directRefError = false;
-    expr = expr.replace(/\b([A-Z]\d+)\b/gi, (_, ref) => {
-      if (directRefError) return 0;
+    expr = expr.replace(/(^|[^\w$])(\$?[A-Z]\$?\d+)(?![\w$])/gi, (_m, before, ref) => {
+      if (directRefError) return before + '0';
       const pos = parseRef(ref);
-      if (!pos) return 0;
+      if (!pos) return before + ref;
       const cell = classifyCell(grid, pos.r, pos.c, depth, opts);
       if (cell.kind === 'text' || cell.kind === 'error') {
         directRefError = true;
-        return 0;
+        return before + '0';
       }
-      return mark(cell);
+      return before + mark(cell);
     });
     if (directRefError) return '#ERR';
 
