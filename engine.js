@@ -2,10 +2,52 @@
 
 // ─── Formula Engine ───────────────────────────────────────────────────────────
 
+// Parses a single cell reference into 0-based { r, c }. An optional Excel-style
+// `$` lock may precede the column letter and/or the row digits (`$B$1`, `B$1`,
+// `$B1`); the `$` is purely positional-anchoring metadata used by shiftFormula,
+// so it is ignored here and `$B$1` resolves to the same cell as `B1`.
 function parseRef(s) {
-  const m = s.trim().match(/^([A-Z])(\d+)$/i);
+  const m = s.trim().match(/^\$?([A-Z])\$?(\d+)$/i);
   if (!m) return null;
   return { r: parseInt(m[2], 10) - 1, c: m[1].toUpperCase().charCodeAt(0) - 65 };
+}
+
+// Rewrites every cell reference in a formula string, shifting relative refs
+// by rowDelta/colDelta while leaving Excel-style absolute refs (a `$` prefix)
+// fixed. Fill-down (D1 `=B1*C1` continuing as D2 `=B2*C2`) is shiftFormula
+// with rowDelta = 1. The `$` syntax is recognized only here; parseRef and
+// evaluate() still have no notion of absolute refs.
+//
+// A `$` locks just the part it prefixes, matching Excel: the column letter
+// shifts by colDelta only when not preceded by `$`, and the row number by
+// rowDelta only when not preceded by `$`. So `B$1` shifts column only,
+// `$B1` shifts row only, and `$B$1` is fully fixed. The `$` markers are kept
+// in the output so repeated shifts stay correct.
+//
+// The regex matches optional `$` + a single column letter A-Z + optional `$`
+// + row digits. This covers every form the engine recognizes — bare refs,
+// ranges (`A1:B3`), and function args (`SUM(D1:D3)`, `ROUND(A1,2)`) — and,
+// because it requires letter+digits, never touches a numeric literal such as
+// the `2` in `ROUND(A1, 2)`.
+//
+// Clamping: a shift that pushes a column below A or above Z, or a row below
+// 1, would be off the table. We clamp the column index into 0..25 and the
+// row into >= 1 so the output is always a valid, evaluable formula rather
+// than something like `@0` or `A-1`. The engine already evaluates an
+// in-range-but-nonexistent ref (e.g. Z9 in a tiny grid) as 0, so a
+// clamped-but-nonexistent ref still evaluates without throwing.
+const REF_RE = /(\$?)([A-Z])(\$?)(\d+)/gi;
+
+function shiftFormula(formula, rowDelta, colDelta = 0) {
+  if (!formula?.startsWith('=')) return formula;
+  const body = formula.slice(1).replace(REF_RE, (_m, colLock, letter, rowLock, digits) => {
+    let col = letter.toUpperCase().charCodeAt(0) - 65;
+    let row = parseInt(digits, 10);
+    if (!colLock) col = Math.min(25, Math.max(0, col + colDelta));
+    if (!rowLock) row = Math.max(1, row + rowDelta);
+    return `${colLock}${String.fromCharCode(65 + col)}${rowLock}${row}`;
+  });
+  return `=${body}`;
 }
 
 // Returns the raw cell string (not coerced to number) for COUNT/type checks.
@@ -386,7 +428,7 @@ function resolveArgs(argsStr, grid, depth, opts, values) {
   const vals = [];
   for (const part of argsStr.split(',')) {
     const t = part.trim();
-    const rangeM = t.match(/^([A-Z]\d+):([A-Z]\d+)$/i);
+    const rangeM = t.match(/^(\$?[A-Z]\$?\d+):(\$?[A-Z]\$?\d+)$/i);
     if (rangeM) {
       const from = parseRef(rangeM[1]),
         to = parseRef(rangeM[2]);
@@ -655,17 +697,32 @@ function evaluate(formula, grid, depth, opts) {
     // or to a formula cell that itself resolved to an error, invalidates
     // the whole formula instead of silently substituting 0 — unlike a
     // blank cell, which stays a silent 0.
+    //
+    // `\$?` before the column letter and before the row digits lets an
+    // Excel-style absolute ref (`$B$1`, `B$1`, `$B1`) be recognized and
+    // consumed here; parseRef ignores the `$`, so a locked ref resolves to
+    // the same cell as its bare form. Without this a stray `$` would survive
+    // into the final safe-math guard and make the whole formula `#ERR`.
+    //
+    // The leading `(^|[^\w$])` and trailing `(?![\w$])` reproduce the old
+    // `\b...\b` word boundaries (so a ref is never matched inside a token
+    // like the `__V0__` operand markers) while also treating `$` as a
+    // boundary char, so a `$`-locked ref isn't matched mid-token. The leading
+    // boundary is a captured group, not a lookbehind: the plugin runs on
+    // mobile too, and on iOS below 16.4 a lookbehind is a load-time syntax
+    // error (same reason as INLINE_DURATION_RE). The `before` char is
+    // re-emitted unchanged so only the ref itself is substituted.
     let directRefError = false;
-    expr = expr.replace(/\b([A-Z]\d+)\b/gi, (_, ref) => {
-      if (directRefError) return 0;
+    expr = expr.replace(/(^|[^\w$])(\$?[A-Z]\$?\d+)(?![\w$])/gi, (_m, before, ref) => {
+      if (directRefError) return before + '0';
       const pos = parseRef(ref);
-      if (!pos) return 0;
+      if (!pos) return before + ref;
       const cell = classifyCell(grid, pos.r, pos.c, depth, opts);
       if (cell.kind === 'text' || cell.kind === 'error') {
         directRefError = true;
-        return 0;
+        return before + '0';
       }
-      return mark(cell);
+      return before + mark(cell);
     });
     if (directRefError) return '#ERR';
 
@@ -722,4 +779,4 @@ function formatResult(val) {
   return String(val);
 }
 
-module.exports = { parseRef, evalFormula, formatResult, Duration, ClockTime };
+module.exports = { parseRef, shiftFormula, evalFormula, formatResult, Duration, ClockTime };

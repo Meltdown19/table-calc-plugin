@@ -39,6 +39,8 @@ Obsidian only renders a table that has a blank line above it, so if you type `{{
 | `A1:A5` | Range: column A, rows 1 through 5 |
 | `A1:C3` | 2D range: columns A–C, rows 1–3 |
 
+A `$` locks a column and/or row so it stays fixed when the **Add row below with formulas filled down** command shifts references, matching Excel: `$B$1` locks both, `B$1` locks the row, and `$B1` locks the column. The `$` is only a fill-down anchor; for evaluation `$B$1` means the same cell as `B1`, so a formula containing `$` computes exactly as its unlocked form does.
+
 ---
 
 ## Supported Formulas
@@ -229,6 +231,7 @@ When you click into a formula cell in Live Preview, the raw formula reappears fo
 | Command | Description |
 |---------|-------------|
 | `Evaluate table formulas in this note` | Re-runs formula evaluation on all `{{calc}}` tables in the active note. Useful if a table doesn't update automatically. |
+| `Add row below with formulas filled down` | Run with the cursor on a table data row to insert a new row below it, continuing each formula with its references shifted down one row (Excel-style), e.g. `D1`'s `=B1*C1` becomes `=B2*C2` in the new row. Non-formula cells (labels, constants) are copied down unchanged, and absolute `$` references stay fixed. The new row matches the cursor row's column count, so run it on a row whose width matches the table. |
 
 Access via `Cmd+P` (Mac) or `Ctrl+P` (Windows/Linux).
 
@@ -263,7 +266,7 @@ This means your notes remain portable: open them anywhere and you'll see the raw
 - `ROUND` rounds half away from zero (`ROUND(2.5,0)` → `3`, `ROUND(-2.5,0)` → `-3`), matching spreadsheet conventions rather than JavaScript's native `Math.round` (which rounds `-2.5` to `-2`)
 - Dividing a duration by a plain number gives a duration (`=SUM(B1:B2)/60` is a sixtieth of the total, shown as `00:06`), as in Excel/Sheets. To get a number of minutes or hours, divide by a duration instead: `=SUM(B1:B2)/0:01:00`.
 - Clock times need `am`/`pm`; 24-hour times are read as durations. Adding two clock times, or subtracting a clock time from a duration, gives a plain number of seconds. Malformed values like `3:5`, `3:60`, or `13:00 pm` are text.
-- References are positional, not tracked. `A2` always means "column A, row 2 of the table as it exists right now" — there's no concept of a formula "belonging" to a row. If you insert, delete, or reorder rows, formula text doesn't shift to compensate, so a formula can silently start pointing at the wrong cells. Re-check (or rewrite) formulas after restructuring a table. This is intentional: the plugin never rewrites your formulas, and auto-shifting references would require doing exactly that
+- References are positional, not tracked. `A2` always means "column A, row 2 of the table as it exists right now" — there's no concept of a formula "belonging" to a row. The plugin never silently rewrites your formulas on edit, so if you insert, delete, or reorder rows by hand, formula text doesn't shift to compensate and a formula can silently start pointing at the wrong cells. Re-check (or rewrite) formulas after restructuring a table that way. For the common case of extending a table, the **Add row below with formulas filled down** command is the explicit, opt-in way to get Excel-style relative shifting: it inserts a new row and continues each formula with its references shifted down one row, while absolute `$` references (`$B$1`, `B$1`, `$B1`) stay fixed. Automatic shifting on manual edits still does not happen.
 
 ---
 
